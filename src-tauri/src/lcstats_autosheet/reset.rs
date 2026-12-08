@@ -1,4 +1,5 @@
 //! Layout-aware resets. Clear run data in one batch without creating backups.
+use super::layouts::evieautosheet::{PLAYER_NAME_COLUMN, PLAYER_NAME_MAX, PLAYER_NAME_START_ROW};
 use super::{layouts, sheets};
 use crate::google_oauth::LcStatsSettings;
 use serde_json::{json, Value};
@@ -71,7 +72,11 @@ fn plan(settings: &LcStatsSettings, end: usize) -> Result<Plan, String> {
         "evieautosheet" => {
             p.range("C", 7, end)?;
             p.range("X:AA", 3, 3)?;
-            p.range("CA", 22, 25)?;
+            p.range(
+                PLAYER_NAME_COLUMN,
+                PLAYER_NAME_START_ROW,
+                PLAYER_NAME_START_ROW + PLAYER_NAME_MAX - 1,
+            )?;
         }
         "evilsheet" => {
             p.range("C", 7, end)?;
@@ -462,6 +467,23 @@ mod tests {
         assert!(p.notes.contains(&(3, 26)));
         assert!(plan(&s, 94).is_err());
     }
+    #[test]
+    fn evie_reset_clears_only_the_current_player_name_rows_in_column_ca() {
+        let settings = LcStatsSettings {
+            layout: layouts::EVIE_AUTOSHEET_LAYOUT.into(),
+            ..Default::default()
+        };
+        let reset = plan(&settings, 93).unwrap();
+        let column = col("CA").unwrap();
+        let rows: Vec<_> = reset
+            .cells
+            .into_iter()
+            .filter_map(|(row, cell_column)| (cell_column == column).then_some(row + 1))
+            .collect();
+
+        assert_eq!(rows, vec![25, 26, 27, 28]);
+    }
+
     #[test]
     fn formulas_and_checkbox_validation_survive() {
         assert_eq!(

@@ -116,6 +116,8 @@ export const DEFAULT_CUSTOM_LCSTATS_LAYOUT = {
 
 export const DEFAULT_LCSTATS_SETTINGS = {
   useLcstatsApi: true,
+  localArchiveEnabled: false,
+  localArchiveDirectory: "",
   spreadsheetId: "",
   activeSheetName: "",
   activeSheetId: "",

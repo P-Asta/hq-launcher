@@ -648,6 +648,10 @@ fn default_use_lcstats_api() -> bool {
 pub struct LcStatsSettings {
     #[serde(default = "default_use_lcstats_api")]
     pub use_lcstats_api: bool,
+    #[serde(default)]
+    pub local_archive_enabled: bool,
+    #[serde(default)]
+    pub local_archive_directory: String,
     pub spreadsheet_id: String,
     pub active_sheet_name: String,
     #[serde(default)]
@@ -674,6 +678,8 @@ impl Default for LcStatsSettings {
     fn default() -> Self {
         Self {
             use_lcstats_api: true,
+            local_archive_enabled: false,
+            local_archive_directory: String::new(),
             spreadsheet_id: String::new(),
             active_sheet_name: String::new(),
             active_sheet_id: String::new(),
@@ -1814,6 +1820,18 @@ pub async fn list_sheet_infos(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn older_lcstats_settings_default_to_no_local_archive() {
+        let mut legacy = serde_json::to_value(LcStatsSettings::default()).unwrap();
+        legacy.as_object_mut().unwrap().remove("localArchiveEnabled");
+        legacy.as_object_mut().unwrap().remove("localArchiveDirectory");
+
+        let settings: LcStatsSettings = serde_json::from_value(legacy).unwrap();
+        let saved = serde_json::to_value(settings).unwrap();
+        assert_eq!(saved["localArchiveEnabled"], serde_json::json!(false));
+        assert_eq!(saved["localArchiveDirectory"], serde_json::json!(""));
+    }
 
     #[test]
     fn bundled_oauth_is_used_when_custom_oauth_is_off() {

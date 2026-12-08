@@ -15,8 +15,10 @@ const QUOTA_COLUMN: &str = "C";
 const START_STATS_COLUMN: &str = "H";
 const SELL_COLUMN: &str = "U";
 const START_PLAYERS_COLUMN: &str = "X";
-const PLAYER_NAME_COLUMN: &str = "CA";
-const VERSION_CELL: &str = "CA10";
+pub(in crate::lcstats_autosheet) const PLAYER_NAME_COLUMN: &str = "CA";
+pub(in crate::lcstats_autosheet) const PLAYER_NAME_START_ROW: usize = 25;
+pub(in crate::lcstats_autosheet) const PLAYER_NAME_MAX: usize = 4;
+const VERSION_CELL: &str = "CA7";
 const SALE_CELL: &str = "BN22";
 const FURNITURE_CELL_START: &str = "BS13";
 const FIRST_DATA_ROW: usize = 4;
@@ -235,7 +237,7 @@ async fn write_initial_values(
         token,
         spreadsheet_id,
         sheet_name,
-        &format!("{PLAYER_NAME_COLUMN}22"),
+        &format!("{PLAYER_NAME_COLUMN}{PLAYER_NAME_START_ROW}"),
         names,
     )
     .await?;
@@ -250,7 +252,7 @@ async fn write_initial_values(
     .await
 }
 
-/// Backfills any blank player name cells (CA22+) using the current payload.
+/// Backfills any blank player name cells using the current payload.
 /// `write_initial_values` only runs on the very first day, so a name that was
 /// empty/missing on day one (or a player who joined later) would otherwise stay
 /// blank forever. This keeps the existing name cells stable while repairing gaps.
@@ -261,8 +263,6 @@ async fn backfill_missing_player_names(
     sheet_name: &str,
     stats: &LcStats,
 ) -> Result<(), String> {
-    const PLAYER_NAME_START_ROW: usize = 22;
-    const PLAYER_NAME_MAX: usize = 4;
     let players = stats.players_sorted();
     if players.is_empty() {
         return Ok(());
@@ -695,7 +695,7 @@ mod tests {
         assert_eq!(SELL_COLUMN, "U");
         assert_eq!(START_PLAYERS_COLUMN, "X");
         assert_eq!(PLAYER_NAME_COLUMN, "CA");
-        assert_eq!(VERSION_CELL, "CA10");
+        assert_eq!(VERSION_CELL, "CA7");
         assert_eq!(SALE_CELL, "BN22");
         assert_eq!(FURNITURE_CELL_START, "BS13");
         assert_eq!(

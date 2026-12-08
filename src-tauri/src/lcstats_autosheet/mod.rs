@@ -1,3 +1,4 @@
+mod archive;
 mod layouts;
 mod reset;
 mod sheets;
@@ -33,6 +34,7 @@ const LCSTATS_WRITE_TIMEOUT_ERROR: &str = "Timed out writing LCStatsTracker stat
 pub struct LcStatsAutosheetState {
     operation: Arc<tokio::sync::Mutex<()>>,
     running: Arc<AtomicBool>,
+    archiving: Arc<AtomicBool>,
     listener_running: Arc<AtomicBool>,
     next_request_id: Arc<AtomicU64>,
     pending_stats: Arc<Mutex<Vec<PendingStatsEntry>>>,
@@ -66,9 +68,10 @@ pub fn start_for_launch(
     };
     if !settings.use_lcstats_api {
         log::info!("LCStatsTracker AutoSheet listener skipped: LCStatsTracker API use is disabled");
-        state.running.store(false, Ordering::Release);
+        stop(state);
         return;
     }
+    set_local_archive_enabled(&app, state, settings.local_archive_enabled);
     match crate::google_oauth::auth_status(app.clone()) {
         Ok(status) if status.authenticated => {}
         Ok(_) => {
@@ -108,7 +111,7 @@ pub fn start_manual(
 ) -> Result<bool, String> {
     let settings = crate::google_oauth::get_settings(app.clone())?;
     if !settings.use_lcstats_api {
-        stop(state);
+        stop_sheet(state);
         return Err("LCStatsTracker API use is disabled in launcher settings.".to_string());
     }
     if !crate::google_oauth::auth_status(app.clone())?.authenticated {
@@ -121,14 +124,35 @@ pub fn start_manual(
         return Err(format!("Layout {} has no writer yet.", settings.layout));
     }
 
-    start_for_launch(app, true, state);
-    Ok(is_running(state))
+    state.running.store(true, Ordering::Release);
+    ensure_listener(app, state);
+    Ok(true)
 }
 
 pub fn stop(state: &tauri::State<'_, LcStatsAutosheetState>) {
+    state.archiving.store(false, Ordering::Release);
+    stop_sheet(state);
+}
+
+pub fn stop_sheet(state: &tauri::State<'_, LcStatsAutosheetState>) {
     if state.running.swap(false, Ordering::AcqRel) {
         log::info!("LCStatsTracker AutoSheet tracking stopped");
     }
+}
+
+pub fn set_local_archive_enabled(
+    app: &tauri::AppHandle,
+    state: &tauri::State<'_, LcStatsAutosheetState>,
+    enabled: bool,
+) {
+    state.archiving.store(enabled, Ordering::Release);
+    if enabled {
+        ensure_listener(app.clone(), state);
+    }
+}
+
+fn should_listen(state: &LcStatsAutosheetState) -> bool {
+    state.running.load(Ordering::Acquire) || state.archiving.load(Ordering::Acquire)
 }
 
 pub fn is_running(state: &tauri::State<'_, LcStatsAutosheetState>) -> bool {
@@ -171,7 +195,7 @@ fn ensure_listener(app: tauri::AppHandle, state: &tauri::State<'_, LcStatsAutosh
             if let Err(e) = result {
                 log::error!("LCStatsTracker AutoSheet listener stopped unexpectedly: {e}");
             }
-            if !state.running.load(Ordering::Acquire) {
+            if !should_listen(&state) {
                 break;
             }
             log::info!("Restarting LCStatsTracker AutoSheet listener after an unexpected stop");
@@ -186,7 +210,7 @@ async fn run_listener(app: tauri::AppHandle, state: LcStatsAutosheetState) -> Re
     let mut reconnect_attempt = 0u32;
 
     loop {
-        if !state.running.load(Ordering::Acquire) {
+        if !should_listen(&state) {
             tokio::time::sleep(LCSTATS_RETRY_DELAY).await;
             continue;
         }
@@ -232,8 +256,7 @@ async fn run_listener(app: tauri::AppHandle, state: LcStatsAutosheetState) -> Re
                 continue;
             }
         };
-        let _operation = state.operation.lock().await;
-        if !state.running.load(Ordering::Acquire) {
+        if !should_listen(&state) {
             log::debug!("LCStatsTracker AutoSheet payload ignored: tracking is stopped");
             continue;
         }
@@ -268,6 +291,34 @@ async fn run_listener(app: tauri::AppHandle, state: LcStatsAutosheetState) -> Re
                 continue;
             }
         };
+        if !settings.use_lcstats_api {
+            continue;
+        }
+        if state.archiving.load(Ordering::Acquire) && settings.local_archive_enabled {
+            let archive_app = app.clone();
+            let directory = settings.local_archive_directory.clone();
+            let reported_version = u32::try_from(summary.version()).ok();
+            let raw = payload.clone();
+            let result = tauri::async_runtime::spawn_blocking(move || {
+                archive::save(&archive_app, &directory, reported_version, &raw)
+            })
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|result| result);
+            if let Err(e) = result {
+                let message = format!("Could not save LCStatsTracker data locally: {e}");
+                log::warn!("{message}");
+                let _ = app.emit("lcstats://local-archive-error", message);
+            }
+        }
+
+        if !state.running.load(Ordering::Acquire) {
+            continue;
+        }
+        let _operation = state.operation.lock().await;
+        if !state.running.load(Ordering::Acquire) {
+            continue;
+        }
         if settings.spreadsheet_id.trim().is_empty()
             || settings.active_sheet_name.trim().is_empty()
             || !layouts::is_supported_layout(&settings.layout)

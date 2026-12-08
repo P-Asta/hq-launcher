@@ -9196,6 +9196,7 @@ struct ActiveGame {
     id: u64,
     child: std::process::Child,
     version: u32,
+    lcstats_enabled: bool,
     mode_label: String,
     launch_options: Vec<String>,
     launch_command_template: Option<String>,
@@ -12285,6 +12286,7 @@ async fn launch_game(
     let launch_command_template_for_state = launch_command_template.clone();
     let non_native_overlay_proxy_guard =
         prepare_native_overlay_proxy_for_launch(&dir, use_native_overlay_proxy)?;
+    let lcstats_enabled = is_lcstats_enabled(&app)?;
     let child = spawn_game_process(
         &app,
         &dir,
@@ -12304,13 +12306,13 @@ async fn launch_game(
         id,
         child,
         version,
+        lcstats_enabled,
         mode_label: "HQ".to_string(),
         launch_options,
         launch_command_template: launch_command_template_for_state,
         _vanilla_proxy_dll_guards: None,
         _non_native_overlay_proxy_guard: non_native_overlay_proxy_guard,
     });
-    let lcstats_enabled = is_lcstats_enabled(&app)?;
     lcstats_autosheet::start_for_launch(app.clone(), lcstats_enabled, &lcstats_state);
     show_game_overlay(&app);
     Ok(pid)
@@ -12365,6 +12367,7 @@ async fn launch_game_vanilla(
         id,
         child,
         version,
+        lcstats_enabled: false,
         mode_label: "Vanilla".to_string(),
         launch_options,
         launch_command_template: launch_command_template_for_state,
@@ -12429,6 +12432,7 @@ async fn launch_game_practice(
     let launch_command_template_for_state = launch_command_template.clone();
     let non_native_overlay_proxy_guard =
         prepare_native_overlay_proxy_for_launch(&dir, use_native_overlay_proxy)?;
+    let lcstats_enabled = is_lcstats_enabled(&app)?;
     let child = spawn_game_process(
         &app,
         &dir,
@@ -12448,13 +12452,13 @@ async fn launch_game_practice(
         id,
         child,
         version,
+        lcstats_enabled,
         mode_label: "Practice".to_string(),
         launch_options,
         launch_command_template: launch_command_template_for_state,
         _vanilla_proxy_dll_guards: None,
         _non_native_overlay_proxy_guard: non_native_overlay_proxy_guard,
     });
-    let lcstats_enabled = is_lcstats_enabled(&app)?;
     lcstats_autosheet::start_for_launch(app.clone(), lcstats_enabled, &lcstats_state);
     show_game_overlay(&app);
     Ok(pid)
@@ -12596,6 +12600,7 @@ async fn launch_game_preset(
     let launch_command_template_for_state = launch_command_template.clone();
     let non_native_overlay_proxy_guard =
         prepare_native_overlay_proxy_for_launch(&dir, use_native_overlay_proxy)?;
+    let lcstats_enabled = is_lcstats_enabled(&app)?;
     let child = spawn_game_process(
         &app,
         &dir,
@@ -12620,13 +12625,13 @@ async fn launch_game_preset(
         id,
         child,
         version,
+        lcstats_enabled,
         mode_label,
         launch_options,
         launch_command_template: launch_command_template_for_state,
         _vanilla_proxy_dll_guards: None,
         _non_native_overlay_proxy_guard: non_native_overlay_proxy_guard,
     });
-    let lcstats_enabled = is_lcstats_enabled(&app)?;
     lcstats_autosheet::start_for_launch(app.clone(), lcstats_enabled, &lcstats_state);
     show_game_overlay(&app);
     Ok(pid)
@@ -13095,7 +13100,7 @@ fn set_lcstats_autosheet_tracking(
         }
         lcstats_autosheet::start_manual(app, &lcstats_state)
     } else {
-        lcstats_autosheet::stop(&lcstats_state);
+        lcstats_autosheet::stop_sheet(&lcstats_state);
         Ok(false)
     }
 }
@@ -13104,12 +13109,25 @@ fn set_lcstats_autosheet_tracking(
 fn set_lcstats_settings(
     app: tauri::AppHandle,
     lcstats_state: State<'_, lcstats_autosheet::LcStatsAutosheetState>,
+    game_state: State<'_, GameState>,
     settings: google_oauth::LcStatsSettings,
 ) -> Result<bool, String> {
-    if !settings.use_lcstats_api {
+    let use_lcstats_api = settings.use_lcstats_api;
+    let archive_requested = use_lcstats_api && settings.local_archive_enabled;
+    let games = game_state
+        .active
+        .lock()
+        .map_err(|_| "Game state lock poisoned".to_string())?;
+    let saved = google_oauth::set_settings(app.clone(), settings)?;
+    if !use_lcstats_api {
         lcstats_autosheet::stop(&lcstats_state);
     }
-    google_oauth::set_settings(app, settings)
+    lcstats_autosheet::set_local_archive_enabled(
+        &app,
+        &lcstats_state,
+        archive_requested && games.iter().any(|game| game.lcstats_enabled),
+    );
+    Ok(saved)
 }
 
 #[tauri::command]

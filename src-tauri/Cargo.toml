@@ -1,6 +1,6 @@
 [package]
 name = "hq-launcher"
-version = "1.15.3"
+version = "1.15.4"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"

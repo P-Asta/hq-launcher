@@ -1,6 +1,10 @@
 # Version (YYYY-MM-DD)
 - Content
 
+# 1.15.4 (2026-12-09)
+- Moved the EvieAutoSheet version to `CA7` and player names to `CA25` onward.
+- Added optional local LCStatsTracker JSON history on desktop. Choose a save folder or use `lcs` inside the launched game version folder.
+
 # 1.15.3 (2026-11-15)
 - Hid the Diomedes preset and restore saved Diomedes selections to HQ.
 - Remove the retired Diomedes plugin/patcher payload at startup, preserving shared dependencies, configuration and saves.

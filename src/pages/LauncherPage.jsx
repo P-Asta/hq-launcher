@@ -542,6 +542,15 @@ export default function LauncherPage({
   }, [selectedMod]);
 
   useEffect(() => {
+    const unlisten = listen("lcstats://local-archive-error", ({ payload }) => {
+      setLcstatsError(payload);
+    }).catch(console.error);
+    return () => {
+      unlisten.then((dispose) => dispose?.());
+    };
+  }, []);
+
+  useEffect(() => {
     if (!isLcStatsTrackerMod(selectedMod)) return;
     if (lcstatsSaveTimerRef.current) {
       window.clearTimeout(lcstatsSaveTimerRef.current);
@@ -2661,6 +2670,8 @@ export default function LauncherPage({
       googlePickerApiKey: String(settings?.googlePickerApiKey ?? "").trim(),
       googlePickerAppId: String(settings?.googlePickerAppId ?? "").trim(),
       useLcstatsApi: settings?.useLcstatsApi !== false,
+      localArchiveEnabled: !!settings?.localArchiveEnabled,
+      localArchiveDirectory: String(settings?.localArchiveDirectory ?? ""),
       allowWithoutGoogle: !!settings?.allowWithoutGoogle,
     };
   }
@@ -2683,6 +2694,17 @@ export default function LauncherPage({
       setLcstatsError(e?.message ?? String(e));
     } finally {
       if (!quiet) setLcstatsBusy(false);
+    }
+  }
+
+  async function pickLcstatsArchiveDirectory() {
+    try {
+      const directory = await invoke("pick_game_storage_dir", {
+        initialPath: lcstatsSettings.localArchiveDirectory || null,
+      });
+      if (directory) updateLcstatsSettings({ localArchiveDirectory: directory });
+    } catch (e) {
+      setLcstatsError(e?.message ?? String(e));
     }
   }
 
@@ -3672,7 +3694,7 @@ export default function LauncherPage({
                   Use LCStatsTracker API
                 </div>
                 <div className="mt-1 text-xs text-white/50">
-                  Lets the launcher listen to LCStatsTracker for AutoSheet and HQLC overlay data.
+                  Lets the launcher receive data for local saving, AutoSheet, and the HQLC overlay.
                 </div>
               </div>
               <Switch
@@ -3689,6 +3711,48 @@ export default function LauncherPage({
                 LCStatsTracker API access is disabled. The mod can still run, but this launcher will not connect to its local stats feed.
               </div>
             ) : null}
+
+            <div className="space-y-3 rounded-2xl border border-panel-outline bg-white/[0.04] px-4 py-3">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <label htmlFor="lcstats-local-archive" className="text-sm font-medium text-white">
+                    Save LCStatsTracker data locally
+                  </label>
+                  <p className="mt-1 text-xs text-white/50">
+                    Saves each update as a JSON file while a game launched here is running.
+                  </p>
+                </div>
+                <Switch
+                  id="lcstats-local-archive"
+                  checked={lcstatsSettings.localArchiveEnabled}
+                  disabled={lcstatsBusy}
+                  onCheckedChange={(checked) => updateLcstatsSettings({ localArchiveEnabled: checked })}
+                />
+              </div>
+              {lcstatsSettings.localArchiveEnabled && (
+                <div className="space-y-2">
+                  <p className="break-all text-xs text-white/60">
+                    {lcstatsSettings.localArchiveDirectory || "Default folder: lcs in the launched game version"}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="secondary" size="sm" disabled={lcstatsBusy} onClick={pickLcstatsArchiveDirectory}>
+                      <FolderOpen className="h-4 w-4" />
+                      Choose save folder
+                    </Button>
+                    {lcstatsSettings.localArchiveDirectory && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={lcstatsBusy}
+                        onClick={() => updateLcstatsSettings({ localArchiveDirectory: "" })}
+                      >
+                        Use default folder
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
 
             <div
               className={cn(
